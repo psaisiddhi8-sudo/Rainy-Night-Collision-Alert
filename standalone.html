@@ -1,0 +1,1559 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>RideGuard V2V - Two-Way Motorcycle Collision Avoidance & Pothole LiDAR</title>
+  <!-- Tailwind CSS CDN for instant styling in VS Code & Live Server -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <style>
+    body {
+      font-family: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+    }
+    .font-mono {
+      font-family: 'JetBrains Mono', monospace;
+    }
+    @keyframes pulse-ring {
+      0% { transform: scale(0.95); opacity: 0.8; }
+      50% { transform: scale(1.3); opacity: 0.2; }
+      100% { transform: scale(0.95); opacity: 0.8; }
+    }
+    .animate-pulse-ring {
+      animation: pulse-ring 1.8s cubic-bezier(0.4, 0, 0.6, 1) infinite;
+    }
+    @keyframes sweep {
+      0% { transform: rotate(0deg); }
+      100% { transform: rotate(360deg); }
+    }
+    .radar-sweep {
+      transform-origin: center;
+      animation: sweep 3s linear infinite;
+    }
+    /* Custom scrollbars */
+    ::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    ::-webkit-scrollbar-track {
+      background: #090d16;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: #1e293b;
+      border-radius: 3px;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background: #334155;
+    }
+  </style>
+</head>
+<body class="bg-slate-950 text-slate-100 min-h-screen flex flex-col antialiased selection:bg-cyan-500 selection:text-slate-950">
+
+  <!-- TOP HEADER -->
+  <header class="border-b border-slate-800 bg-slate-950/90 backdrop-blur-md sticky top-0 z-50">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between">
+      <div class="flex items-center gap-3">
+        <div class="w-8 h-8 rounded-lg bg-cyan-500/20 border border-cyan-500/40 flex items-center justify-center text-cyan-400 font-black">
+          🛡️
+        </div>
+        <div>
+          <span class="text-lg font-bold tracking-tight text-white font-mono">
+            RideGuard<span class="text-cyan-400">V2V</span>
+          </span>
+          <span class="text-[10px] ml-2 font-mono text-cyan-300 bg-cyan-950/80 border border-cyan-700/60 px-2 py-0.5 rounded-full hidden sm:inline-block">
+            Two-Way Traffic (4 Bikes)
+          </span>
+        </div>
+      </div>
+
+      <!-- Quick Scenario Nav -->
+      <nav class="hidden md:flex items-center gap-4 text-xs text-slate-400 font-medium">
+        <button onclick="setScenario('headon_overlap')" class="hover:text-red-300 text-red-400 font-semibold transition-colors cursor-pointer flex items-center gap-1">
+          ⚠️ Head-On Overlap
+        </button>
+        <span class="text-slate-700">·</span>
+        <button onclick="setScenario('tailgate_overlap')" class="hover:text-amber-300 transition-colors cursor-pointer">
+          Tailgate Overlap
+        </button>
+        <span class="text-slate-700">·</span>
+        <button onclick="setScenario('pothole_hazard')" class="hover:text-rose-400 text-rose-300 font-semibold transition-colors cursor-pointer">
+          ● Pothole LiDAR (45m)
+        </button>
+        <span class="text-slate-700">·</span>
+        <button onclick="setScenario('safe_flow')" class="hover:text-emerald-300 transition-colors cursor-pointer">
+          Safe Clear Flow
+        </button>
+      </nav>
+
+      <!-- Audio & Emergency Trigger -->
+      <div class="flex items-center gap-2">
+        <button id="audio-toggle-btn" onclick="toggleAudio()" class="px-3 py-1.5 text-xs font-semibold text-slate-300 bg-slate-900 hover:bg-slate-800 border border-slate-700 rounded-lg transition-colors flex items-center gap-1 cursor-pointer">
+          <span id="audio-icon">🔊</span>
+          <span id="audio-text">Audio ON</span>
+        </button>
+        <button onclick="triggerEmergencyAlertTest()" class="px-3.5 py-1.5 text-xs font-semibold text-white bg-red-600 hover:bg-red-500 rounded-lg transition-colors shadow-sm flex items-center gap-1.5 whitespace-nowrap cursor-pointer">
+          <span>🚨 Test Alarm</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- AUDIO UNLOCK BANNER -->
+  <div id="audio-unlock-banner" class="bg-cyan-950/90 border-b border-cyan-800 px-4 py-2.5 text-xs text-cyan-200">
+    <div class="max-w-7xl mx-auto flex items-center justify-between gap-2">
+      <div class="flex items-center gap-2">
+        <span>📢</span>
+        <span>Click anywhere or press any arrow key to enable Web Audio sirens & AI voice warnings.</span>
+      </div>
+      <button onclick="unlockAudio()" class="px-3 py-1 bg-cyan-600 hover:bg-cyan-500 text-white rounded font-semibold text-[11px] cursor-pointer">
+        Enable Audio
+      </button>
+    </div>
+  </div>
+
+  <!-- ACTIVE OVERLAP BANNER -->
+  <div id="overlap-banner" class="hidden bg-red-950/90 border-b-2 border-red-500 px-4 py-3 text-red-100 animate-pulse transition-all">
+    <div class="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-3">
+      <div class="flex items-center gap-3">
+        <div class="w-8 h-8 rounded-full bg-red-600 flex items-center justify-center text-white font-bold text-lg animate-ping">
+          !
+        </div>
+        <div>
+          <div class="font-bold text-sm tracking-wide text-red-200 flex items-center gap-2">
+            <span>⚠️ CRITICAL TRAJECTORY OVERLAP DETECTED</span>
+            <span id="overlap-type-badge" class="bg-red-900/80 border border-red-500/50 text-[10px] px-2 py-0.5 rounded font-mono">HEAD-ON</span>
+          </div>
+          <div class="text-xs text-red-300 font-mono mt-0.5">
+            Threat: <span id="overlap-threat-name" class="font-bold text-white">Ducati Monster</span> · 
+            Relative Closing Speed: <span id="overlap-closing-speed" class="font-bold text-amber-300">112 km/h</span>
+          </div>
+        </div>
+      </div>
+      <div class="flex items-center gap-4 bg-slate-950/80 border border-red-800/80 px-4 py-1.5 rounded-lg font-mono">
+        <div class="text-center">
+          <div class="text-[10px] text-slate-400 uppercase tracking-wider">Time to Collision</div>
+          <div id="overlap-ttc-value" class="text-xl font-black text-red-400">1.4 s</div>
+        </div>
+        <div class="h-6 w-px bg-slate-800"></div>
+        <div class="text-center">
+          <div class="text-[10px] text-slate-400 uppercase tracking-wider">Overlap Dist</div>
+          <div id="overlap-dist-value" class="text-xl font-black text-amber-400">18.4 m</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- MAIN CONTAINER -->
+  <main class="flex-1 max-w-7xl w-full mx-auto p-4 sm:p-6 flex flex-col gap-6">
+
+    <!-- SUBHEADER / STATUS BAR -->
+    <div class="flex flex-col md:flex-row md:items-end justify-between gap-4 border-b border-slate-800 pb-4">
+      <div>
+        <div class="flex items-center gap-2 text-xs text-slate-400 mb-1 flex-wrap">
+          <span class="text-cyan-400 font-semibold" id="traffic-status-text">Two-Way Opposing Traffic</span>
+          <span>·</span>
+          <span>Lanes 0 & 1 Southbound (⬇ 2 Bikes)</span>
+          <span>·</span>
+          <span>Lanes 2 & 3 Northbound (⬆ 2 Bikes)</span>
+          <span>·</span>
+          <span class="text-amber-400">Single LiDAR Pothole (45m range)</span>
+        </div>
+        <h1 class="text-2xl font-bold text-white tracking-tight">
+          V2V Active Collision & Pothole Telemetry
+        </h1>
+      </div>
+
+      <!-- Controls & Toggle Bar -->
+      <div class="flex flex-wrap items-center gap-2">
+        <!-- Two-Way / One-Way toggle -->
+        <div class="flex items-center bg-slate-900 border border-slate-700 rounded-lg p-0.5 text-xs font-semibold">
+          <button id="btn-two-way" onclick="setTrafficFlow('two_way')" class="px-2.5 py-1 rounded bg-cyan-600 text-white transition-all cursor-pointer">
+            ⇄ Two-Way
+          </button>
+          <button id="btn-one-way" onclick="setTrafficFlow('one_way')" class="px-2.5 py-1 rounded text-slate-400 hover:text-white transition-all cursor-pointer">
+            ↑↑ One-Way
+          </button>
+        </div>
+
+        <!-- View Mode Toggle -->
+        <div class="flex items-center bg-slate-900 border border-slate-700 rounded-lg p-0.5 text-xs font-semibold">
+          <button id="btn-overhead" onclick="setViewMode('tactical_overhead')" class="px-2.5 py-1 rounded bg-cyan-600 text-white transition-all cursor-pointer">
+            Overhead Radar
+          </button>
+          <button id="btn-cockpit" onclick="setViewMode('rider_cockpit')" class="px-2.5 py-1 rounded text-slate-400 hover:text-white transition-all cursor-pointer">
+            Rider Cockpit
+          </button>
+        </div>
+
+        <!-- Reset Button -->
+        <button onclick="resetSimulation()" class="px-3 py-1.5 bg-slate-900 hover:bg-slate-800 border border-slate-700 rounded-lg text-xs font-semibold text-slate-300 transition-colors flex items-center gap-1 cursor-pointer">
+          🔄 Reset Bikes
+        </button>
+      </div>
+    </div>
+
+    <!-- MAIN GRID: Canvas on Left, Phone Companion on Right -->
+    <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+
+      <!-- LEFT COLUMN: Canvas + HUD (8 cols) -->
+      <div class="lg:col-span-8 flex flex-col gap-4">
+        
+        <!-- CANVAS CONTAINER -->
+        <div class="relative bg-slate-900 border border-slate-800 rounded-2xl overflow-hidden shadow-2xl flex justify-center items-center">
+          <canvas id="simCanvas" width="560" height="740" class="w-full max-w-[560px] h-auto block select-none cursor-crosshair"></canvas>
+
+          <!-- On-Canvas Overlap Flash Box -->
+          <div id="canvas-overlap-tag" class="hidden absolute top-4 left-4 bg-slate-950/90 border border-red-500/80 rounded-lg p-2.5 shadow-xl font-mono text-xs max-w-xs backdrop-blur-sm">
+            <div class="text-red-400 font-bold flex items-center justify-between">
+              <span>⚠️ OVERLAP ALERT</span>
+              <span id="canvas-ttc" class="bg-red-900 text-red-200 px-1.5 py-0.5 rounded text-[10px]">TTC: 1.4s</span>
+            </div>
+            <div class="text-slate-300 text-[11px] mt-1" id="canvas-threat-details">
+              Approaching: Ducati Monster (54 km/h)
+            </div>
+          </div>
+
+          <!-- On-Canvas Pothole Flash Box -->
+          <div id="canvas-pothole-tag" class="hidden absolute top-4 right-4 bg-slate-950/90 border border-rose-500/80 rounded-lg p-2.5 shadow-xl font-mono text-xs max-w-xs backdrop-blur-sm">
+            <div class="text-rose-400 font-bold flex items-center justify-between">
+              <span>● POTHOLE IN 45M</span>
+              <span id="canvas-pothole-dist" class="bg-rose-900 text-rose-200 px-1.5 py-0.5 rounded text-[10px]">32m</span>
+            </div>
+            <div class="text-slate-300 text-[11px] mt-1">
+              LiDAR: Deep Submerged Cavity (12cm)
+            </div>
+          </div>
+        </div>
+
+        <!-- QUICK KEYBOARD / TOUCH CONTROLS -->
+        <div class="bg-slate-900/80 border border-slate-800 rounded-xl p-4 flex flex-col sm:flex-row items-center justify-between gap-4">
+          <div class="flex items-center gap-3 text-xs text-slate-300 font-mono">
+            <div class="flex gap-1">
+              <span class="bg-slate-800 border border-slate-700 px-2 py-1 rounded">▲</span>
+              <span class="bg-slate-800 border border-slate-700 px-2 py-1 rounded">▼</span>
+              <span class="bg-slate-800 border border-slate-700 px-2 py-1 rounded">◀</span>
+              <span class="bg-slate-800 border border-slate-700 px-2 py-1 rounded">▶</span>
+            </div>
+            <div>
+              <div class="font-bold text-white">Steer & Accelerate Yamaha MT-07</div>
+              <div class="text-[11px] text-slate-400">Arrow Keys, WASD, On-Screen D-Pad, or Tap / Drag on Canvas!</div>
+            </div>
+          </div>
+
+          <!-- On-Screen Steering Buttons for Touch or Mouse -->
+          <div class="flex items-center gap-2">
+            <button 
+              type="button"
+              onclick="nudgePlayer('left')" 
+              onpointerdown="startContinuousInput('left')" 
+              onpointerup="stopContinuousInput('left')" 
+              onpointerleave="stopContinuousInput('left')"
+              class="w-12 h-11 bg-slate-800 hover:bg-slate-700 active:bg-cyan-600 rounded-lg border border-slate-700 active:scale-95 flex items-center justify-center font-black text-base text-slate-200 cursor-pointer shadow-md select-none touch-none"
+              title="Steer Left"
+            >
+              ◀
+            </button>
+            <div class="flex flex-col gap-1.5">
+              <button 
+                type="button"
+                onclick="nudgePlayer('up')" 
+                onpointerdown="startContinuousInput('up')" 
+                onpointerup="stopContinuousInput('up')" 
+                onpointerleave="stopContinuousInput('up')"
+                class="w-12 h-8 bg-slate-800 hover:bg-slate-700 active:bg-cyan-600 rounded-lg border border-slate-700 active:scale-95 flex items-center justify-center font-black text-sm text-slate-200 cursor-pointer shadow-md select-none touch-none"
+                title="Accelerate / Move Forward"
+              >
+                ▲
+              </button>
+              <button 
+                type="button"
+                onclick="nudgePlayer('down')" 
+                onpointerdown="startContinuousInput('down')" 
+                onpointerup="stopContinuousInput('down')" 
+                onpointerleave="stopContinuousInput('down')"
+                class="w-12 h-8 bg-slate-800 hover:bg-slate-700 active:bg-cyan-600 rounded-lg border border-slate-700 active:scale-95 flex items-center justify-center font-black text-sm text-slate-200 cursor-pointer shadow-md select-none touch-none"
+                title="Brake / Move Backward"
+              >
+                ▼
+              </button>
+            </div>
+            <button 
+              type="button"
+              onclick="nudgePlayer('right')" 
+              onpointerdown="startContinuousInput('right')" 
+              onpointerup="stopContinuousInput('right')" 
+              onpointerleave="stopContinuousInput('right')"
+              class="w-12 h-11 bg-slate-800 hover:bg-slate-700 active:bg-cyan-600 rounded-lg border border-slate-700 active:scale-95 flex items-center justify-center font-black text-base text-slate-200 cursor-pointer shadow-md select-none touch-none"
+              title="Steer Right"
+            >
+              ▶
+            </button>
+          </div>
+        </div>
+
+        <!-- SCENARIO SELECTOR BAR -->
+        <div class="bg-slate-900/60 border border-slate-800 rounded-xl p-4">
+          <div class="text-xs font-semibold text-slate-400 uppercase tracking-wider mb-2.5">
+            Quick Simulation Scenarios
+          </div>
+          <div class="grid grid-cols-2 sm:grid-cols-4 gap-2">
+            <button onclick="setScenario('headon_overlap')" class="px-3 py-2 bg-red-950/40 hover:bg-red-900/50 border border-red-800/60 rounded-lg text-left transition-colors cursor-pointer">
+              <div class="font-bold text-xs text-red-300">Head-On Overlap</div>
+              <div class="text-[10px] text-slate-400 mt-0.5">Oncoming lane drift & TTC alert</div>
+            </button>
+            <button onclick="setScenario('tailgate_overlap')" class="px-3 py-2 bg-amber-950/40 hover:bg-amber-900/50 border border-amber-800/60 rounded-lg text-left transition-colors cursor-pointer">
+              <div class="font-bold text-xs text-amber-300">Tailgate Overlap</div>
+              <div class="text-[10px] text-slate-400 mt-0.5">Rapid closing forward vehicle</div>
+            </button>
+            <button onclick="setScenario('pothole_hazard')" class="px-3 py-2 bg-rose-950/40 hover:bg-rose-900/50 border border-rose-800/60 rounded-lg text-left transition-colors cursor-pointer">
+              <div class="font-bold text-xs text-rose-300">Pothole LiDAR 45m</div>
+              <div class="text-[10px] text-slate-400 mt-0.5">Single road cavity detection</div>
+            </button>
+            <button onclick="setScenario('safe_flow')" class="px-3 py-2 bg-emerald-950/40 hover:bg-emerald-900/50 border border-emerald-800/60 rounded-lg text-left transition-colors cursor-pointer">
+              <div class="font-bold text-xs text-emerald-300">Safe Clear Flow</div>
+              <div class="text-[10px] text-slate-400 mt-0.5">Separated two-way cruising</div>
+            </button>
+          </div>
+        </div>
+
+      </div>
+
+      <!-- RIGHT COLUMN: Phone Companion + Telemetry (4 cols) -->
+      <div class="lg:col-span-4 flex flex-col gap-5">
+        
+        <!-- SMARTPHONE COMPANION HUD (Handlebar mount) -->
+        <div class="relative bg-slate-900 border-4 border-slate-800 rounded-[2.5rem] p-4 shadow-2xl overflow-hidden flex flex-col max-w-sm mx-auto w-full">
+          <!-- Phone Speaker Notch -->
+          <div class="w-24 h-4 bg-slate-800 rounded-full mx-auto mb-3 flex items-center justify-center">
+            <div class="w-10 h-1.5 bg-slate-900 rounded-full"></div>
+          </div>
+
+          <!-- Phone Screen Header -->
+          <div class="flex items-center justify-between text-[11px] font-mono text-slate-400 border-b border-slate-800 pb-2 mb-3">
+            <span class="text-cyan-400 font-bold">RIDEGUARD V2V</span>
+            <div class="flex items-center gap-1.5">
+              <span id="phone-clock">10:42 PM</span>
+              <span>📶 5G</span>
+              <span>🔋 94%</span>
+            </div>
+          </div>
+
+          <!-- MINI RADAR SCREEN -->
+          <div class="relative w-full aspect-square bg-slate-950 border border-slate-800 rounded-2xl overflow-hidden flex items-center justify-center p-2 mb-3">
+            <!-- Radar Range Rings -->
+            <div class="absolute w-[80%] h-[80%] rounded-full border border-cyan-500/10 pointer-events-none"></div>
+            <div class="absolute w-[50%] h-[50%] rounded-full border border-cyan-500/20 pointer-events-none"></div>
+            <div class="absolute w-[20%] h-[20%] rounded-full border border-cyan-500/30 pointer-events-none"></div>
+            <!-- Radar Crosshairs -->
+            <div class="absolute w-full h-px bg-cyan-500/15 pointer-events-none"></div>
+            <div class="absolute h-full w-px bg-cyan-500/15 pointer-events-none"></div>
+            <!-- Radar Sweep Line -->
+            <div class="absolute w-full h-full pointer-events-none radar-sweep">
+              <div class="w-1/2 h-1/2 border-r border-cyan-400/40 bg-gradient-to-tr from-transparent via-transparent to-cyan-500/10"></div>
+            </div>
+
+            <!-- Radar Blip Canvas -->
+            <canvas id="radarCanvas" width="260" height="260" class="w-full h-full block relative z-10 pointer-events-none"></canvas>
+
+            <!-- Center Player Dot -->
+            <div class="absolute z-20 w-3 h-3 rounded-full bg-cyan-400 border-2 border-white shadow-[0_0_10px_#22d3ee]"></div>
+          </div>
+
+          <!-- ACTIVE PHONE ALERT CARD -->
+          <div id="phone-alert-card" class="bg-slate-950/90 border border-slate-800 rounded-xl p-3 mb-3 flex flex-col gap-1 transition-all">
+            <div class="flex items-center justify-between">
+              <span class="text-[10px] font-mono text-slate-400 uppercase tracking-wider">Live Status</span>
+              <span id="phone-alert-badge" class="px-2 py-0.5 rounded text-[10px] font-mono font-bold bg-emerald-950 border border-emerald-700/60 text-emerald-400">
+                CLEAR
+              </span>
+            </div>
+            <div id="phone-alert-title" class="font-bold text-sm text-white">
+              Two-Way Trajectory Normal
+            </div>
+            <div id="phone-alert-desc" class="text-xs text-slate-400 font-mono">
+              Speed: 56 km/h · No hazards within 50m
+            </div>
+          </div>
+
+          <!-- PHONE METRICS GRID -->
+          <div class="grid grid-cols-2 gap-2 text-center font-mono">
+            <div class="bg-slate-950 border border-slate-800 rounded-xl p-2.5">
+              <div class="text-[10px] text-slate-400 uppercase">Yamaha Speed</div>
+              <div id="phone-player-speed" class="text-lg font-bold text-cyan-400">56 <span class="text-xs">km/h</span></div>
+            </div>
+            <div class="bg-slate-950 border border-slate-800 rounded-xl p-2.5">
+              <div class="text-[10px] text-slate-400 uppercase">Closest Target</div>
+              <div id="phone-closest-dist" class="text-lg font-bold text-white">38 <span class="text-xs">m</span></div>
+            </div>
+          </div>
+
+          <!-- Bottom Home Indicator -->
+          <div class="w-28 h-1 bg-slate-700 rounded-full mx-auto mt-4"></div>
+        </div>
+
+        <!-- 4 BIKES LIVE TELEMETRY TABLE -->
+        <div class="bg-slate-900 border border-slate-800 rounded-xl p-4">
+          <div class="text-xs font-semibold text-slate-400 uppercase tracking-wider mb-2.5 flex items-center justify-between">
+            <span>4 Vehicles in Simulation</span>
+            <span class="text-[10px] text-cyan-400 font-mono">V2V Channel 180</span>
+          </div>
+
+          <div class="flex flex-col gap-2 font-mono text-xs">
+            <!-- Bike 1: Player (Forward) -->
+            <div class="bg-slate-950/70 border border-cyan-800/40 rounded-lg p-2.5 flex items-center justify-between">
+              <div>
+                <div class="font-bold text-cyan-300 flex items-center gap-1.5">
+                  <span class="w-2 h-2 rounded-full bg-cyan-400"></span>
+                  Yamaha MT-07 <span class="text-[10px] text-slate-400">(Player)</span>
+                </div>
+                <div class="text-[11px] text-slate-400">Lane 2 · Northbound ⬆</div>
+              </div>
+              <div class="text-right">
+                <div id="table-speed-0" class="font-bold text-cyan-400">56 km/h</div>
+                <div class="text-[10px] text-emerald-400">USER CTRL</div>
+              </div>
+            </div>
+
+            <!-- Bike 2: Cruiser (Forward) -->
+            <div class="bg-slate-950/70 border border-slate-800 rounded-lg p-2.5 flex items-center justify-between">
+              <div>
+                <div class="font-bold text-emerald-400 flex items-center gap-1.5">
+                  <span class="w-2 h-2 rounded-full bg-emerald-400"></span>
+                  Kawasaki Ninja 400
+                </div>
+                <div class="text-[11px] text-slate-400">Lane 3 · Northbound ⬆</div>
+              </div>
+              <div class="text-right">
+                <div id="table-speed-1" class="font-bold text-slate-200">52 km/h</div>
+                <div class="text-[10px] text-slate-400">STABLE CRUISER</div>
+              </div>
+            </div>
+
+            <!-- Bike 3: Oncoming 1 (Southbound) -->
+            <div class="bg-slate-950/70 border border-slate-800 rounded-lg p-2.5 flex items-center justify-between">
+              <div>
+                <div class="font-bold text-amber-400 flex items-center gap-1.5">
+                  <span class="w-2 h-2 rounded-full bg-amber-400"></span>
+                  KTM Duke 390
+                </div>
+                <div class="text-[11px] text-slate-400">Lane 1 · Southbound ⬇</div>
+              </div>
+              <div class="text-right">
+                <div id="table-speed-2" class="font-bold text-amber-400">50 km/h</div>
+                <div class="text-[10px] text-amber-500">ONCOMING ⬇</div>
+              </div>
+            </div>
+
+            <!-- Bike 4: Oncoming 2 (Southbound) -->
+            <div class="bg-slate-950/70 border border-slate-800 rounded-lg p-2.5 flex items-center justify-between">
+              <div>
+                <div class="font-bold text-rose-400 flex items-center gap-1.5">
+                  <span class="w-2 h-2 rounded-full bg-rose-400"></span>
+                  Ducati Monster
+                </div>
+                <div class="text-[11px] text-slate-400">Lane 0 · Southbound ⬇</div>
+              </div>
+              <div class="text-right">
+                <div id="table-speed-3" class="font-bold text-rose-400">54 km/h</div>
+                <div class="text-[10px] text-rose-500">ONCOMING ⬇</div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+      </div>
+
+    </div>
+
+    <!-- HOW TO RUN IN VS CODE FOOTER INFO -->
+    <div class="mt-4 bg-slate-900/60 border border-slate-800 rounded-xl p-4 text-xs text-slate-400 flex flex-col sm:flex-row items-center justify-between gap-4">
+      <div>
+        <span class="font-bold text-slate-200">How to open in VS Code:</span>
+        Save this file as <code class="text-cyan-400 font-mono">index.html</code>, right click the file in VS Code and choose <strong class="text-white">"Open with Live Server"</strong> or double click to open in any web browser.
+      </div>
+      <div class="font-mono text-[11px] text-cyan-400">
+        Single Standalone File · No Node.js Required
+      </div>
+    </div>
+
+  </main>
+
+  <!-- JAVASCRIPT ENGINE (All-in-one standalone simulation) -->
+  <script>
+    // --- 1. AUDIO SYNTHESIS ENGINE ---
+    class AudioEngine {
+      constructor() {
+        this.ctx = null;
+        this.enabled = true;
+        this.voiceEnabled = true;
+        this.lastAlarmTime = 0;
+        this.lastVoiceTime = 0;
+      }
+      init() {
+        if (!this.ctx) {
+          const AudioContext = window.AudioContext || window.webkitAudioContext;
+          if (AudioContext) {
+            this.ctx = new AudioContext();
+          }
+        }
+        if (this.ctx && this.ctx.state === 'suspended') {
+          this.ctx.resume();
+        }
+      }
+      beep(freq, duration, type = 'sine') {
+        if (!this.enabled || !this.ctx) return;
+        try {
+          const osc = this.ctx.createOscillator();
+          const gain = this.ctx.createGain();
+          osc.type = type;
+          osc.frequency.setValueAtTime(freq, this.ctx.currentTime);
+          gain.gain.setValueAtTime(0.2, this.ctx.currentTime);
+          gain.gain.exponentialRampToValueAtTime(0.001, this.ctx.currentTime + duration);
+          osc.connect(gain);
+          gain.connect(this.ctx.destination);
+          osc.start();
+          osc.stop(this.ctx.currentTime + duration);
+        } catch (e) {}
+      }
+      triggerAlarm(severity = 'critical') {
+        const now = Date.now();
+        if (now - this.lastAlarmTime < 1800) return;
+        this.lastAlarmTime = now;
+        this.init();
+        if (!this.enabled || !this.ctx) return;
+        try {
+          // Dual-tone high frequency warble siren
+          const osc1 = this.ctx.createOscillator();
+          const osc2 = this.ctx.createOscillator();
+          const gain = this.ctx.createGain();
+          osc1.type = 'sawtooth';
+          osc2.type = 'sine';
+          osc1.frequency.setValueAtTime(880, this.ctx.currentTime);
+          osc1.frequency.linearRampToValueAtTime(1400, this.ctx.currentTime + 0.3);
+          osc1.frequency.linearRampToValueAtTime(880, this.ctx.currentTime + 0.6);
+          osc2.frequency.setValueAtTime(440, this.ctx.currentTime);
+          gain.gain.setValueAtTime(0.3, this.ctx.currentTime);
+          gain.gain.exponentialRampToValueAtTime(0.001, this.ctx.currentTime + 0.7);
+          osc1.connect(gain);
+          osc2.connect(gain);
+          gain.connect(this.ctx.destination);
+          osc1.start();
+          osc2.start();
+          osc1.stop(this.ctx.currentTime + 0.7);
+          osc2.stop(this.ctx.currentTime + 0.7);
+        } catch (e) {}
+      }
+      speak(text) {
+        if (!this.enabled || !this.voiceEnabled || !window.speechSynthesis) return;
+        const now = Date.now();
+        if (now - this.lastVoiceTime < 3500) return;
+        this.lastVoiceTime = now;
+        try {
+          window.speechSynthesis.cancel();
+          const utterance = new SpeechSynthesisUtterance(text);
+          utterance.rate = 1.15;
+          utterance.pitch = 1.1;
+          window.speechSynthesis.speak(utterance);
+        } catch (e) {}
+      }
+    }
+    const audio = new AudioEngine();
+
+    function unlockAudio() {
+      audio.init();
+      document.getElementById('audio-unlock-banner').classList.add('hidden');
+    }
+    window.addEventListener('click', () => unlockAudio(), { once: true });
+    window.addEventListener('keydown', () => unlockAudio(), { once: true });
+
+    function toggleAudio() {
+      audio.enabled = !audio.enabled;
+      document.getElementById('audio-icon').textContent = audio.enabled ? '🔊' : '🔇';
+      document.getElementById('audio-text').textContent = audio.enabled ? 'Audio ON' : 'Muted';
+    }
+
+    function triggerEmergencyAlertTest() {
+      unlockAudio();
+      audio.triggerAlarm('critical');
+      audio.speak("Warning! Critical collision trajectory overlap! Time to collide 1.4 seconds! Decelerate immediately!");
+    }
+
+    // --- 2. SIMULATION DATA & PHYSICS ---
+    const ROAD_WIDTH = 520;
+    const NUM_LANES = 4;
+    const LANE_WIDTH = ROAD_WIDTH / NUM_LANES; // 130
+    const CANVAS_WIDTH = 560;
+    const CANVAS_HEIGHT = 740;
+    const ROAD_LEFT = (CANVAS_WIDTH - ROAD_WIDTH) / 2; // 20
+
+    let trafficFlow = 'two_way'; // 'two_way' or 'one_way'
+    let viewMode = 'tactical_overhead'; // 'tactical_overhead' or 'rider_cockpit'
+
+    // Vehicles array: 4 bikes
+    const vehicles = [
+      {
+        id: 'player',
+        name: 'Yamaha MT-07',
+        color: '#06b6d4', // Cyan
+        lane: 2,
+        x: ROAD_LEFT + LANE_WIDTH * 2 + LANE_WIDTH / 2, // Lane 2 center
+        y: 530,
+        width: 32,
+        height: 64,
+        speed: 56, // km/h
+        targetSpeed: 56,
+        isPlayer: true,
+        direction: 'forward', // Northbound ⬆
+        heading: 0,
+        isBraking: false
+      },
+      {
+        id: 'cruiser',
+        name: 'Kawasaki Ninja 400',
+        color: '#10b981', // Emerald
+        lane: 3,
+        x: ROAD_LEFT + LANE_WIDTH * 3 + LANE_WIDTH / 2, // Lane 3 center
+        y: 340,
+        width: 32,
+        height: 64,
+        speed: 52,
+        targetSpeed: 52,
+        isPlayer: false,
+        direction: 'forward', // Northbound ⬆
+        heading: 0,
+        isBraking: false
+      },
+      {
+        id: 'oncoming-1',
+        name: 'KTM Duke 390',
+        color: '#f97316', // Orange
+        lane: 1,
+        x: ROAD_LEFT + LANE_WIDTH * 1 + LANE_WIDTH / 2, // Lane 1 center
+        y: 190,
+        width: 32,
+        height: 64,
+        speed: 50,
+        targetSpeed: 50,
+        isPlayer: false,
+        direction: 'oncoming', // Southbound ⬇
+        heading: Math.PI,
+        isBraking: false
+      },
+      {
+        id: 'oncoming-2',
+        name: 'Ducati Monster',
+        color: '#ef4444', // Crimson
+        lane: 0,
+        x: ROAD_LEFT + LANE_WIDTH * 0 + LANE_WIDTH / 2, // Lane 0 center
+        y: 80,
+        width: 32,
+        height: 64,
+        speed: 54,
+        targetSpeed: 54,
+        isPlayer: false,
+        direction: 'oncoming', // Southbound ⬇
+        heading: Math.PI,
+        isBraking: false
+      }
+    ];
+
+    // EXACTLY ONE single pothole hazard (LiDAR 45m range)
+    const pothole = {
+      x: ROAD_LEFT + LANE_WIDTH * 2 + LANE_WIDTH / 2, // Ahead in player lane 2
+      y: 160,
+      radius: 20,
+      depthCm: 12
+    };
+
+    // Rain particles
+    const rainParticles = [];
+    for (let i = 0; i < 90; i++) {
+      rainParticles.push({
+        x: Math.random() * CANVAS_WIDTH,
+        y: Math.random() * CANVAS_HEIGHT,
+        length: 12 + Math.random() * 16,
+        speed: 14 + Math.random() * 12,
+        opacity: 0.3 + Math.random() * 0.4
+      });
+    }
+
+    let roadScrollOffset = 0;
+    let keys = {};
+    let activeOverlap = null;
+    let potholeAlert = false;
+    let wiperAngle = 0;
+    let wiperDir = 1;
+
+    // --- 3. INPUT HANDLING ---
+    // Universal Key Listener supporting Arrow Keys, WASD, and alternate keycodes
+    window.addEventListener('keydown', (e) => {
+      unlockAudio();
+      const code = e.code || '';
+      const key = (e.key || '').toLowerCase();
+
+      if (code === 'ArrowLeft' || key === 'arrowleft' || code === 'KeyA' || key === 'a') {
+        keys['left'] = true;
+        e.preventDefault();
+      }
+      if (code === 'ArrowRight' || key === 'arrowright' || code === 'KeyD' || key === 'd') {
+        keys['right'] = true;
+        e.preventDefault();
+      }
+      if (code === 'ArrowUp' || key === 'arrowup' || code === 'KeyW' || key === 'w') {
+        keys['up'] = true;
+        e.preventDefault();
+      }
+      if (code === 'ArrowDown' || key === 'arrowdown' || code === 'KeyS' || key === 's') {
+        keys['down'] = true;
+        e.preventDefault();
+      }
+    });
+
+    window.addEventListener('keyup', (e) => {
+      const code = e.code || '';
+      const key = (e.key || '').toLowerCase();
+
+      if (code === 'ArrowLeft' || key === 'arrowleft' || code === 'KeyA' || key === 'a') {
+        keys['left'] = false;
+      }
+      if (code === 'ArrowRight' || key === 'arrowright' || code === 'KeyD' || key === 'd') {
+        keys['right'] = false;
+      }
+      if (code === 'ArrowUp' || key === 'arrowup' || code === 'KeyW' || key === 'w') {
+        keys['up'] = false;
+      }
+      if (code === 'ArrowDown' || key === 'arrowdown' || code === 'KeyS' || key === 's') {
+        keys['down'] = false;
+      }
+    });
+
+    // Instant click nudge (moves bike noticeably by 45px per click)
+    function nudgePlayer(dir) {
+      unlockAudio();
+      const player = vehicles[0];
+      if (dir === 'left') {
+        player.x = Math.max(ROAD_LEFT + 25, player.x - 45);
+        player.heading = -0.2;
+        setTimeout(() => { player.heading = 0; }, 180);
+      } else if (dir === 'right') {
+        player.x = Math.min(ROAD_LEFT + ROAD_WIDTH - 25, player.x + 45);
+        player.heading = 0.2;
+        setTimeout(() => { player.heading = 0; }, 180);
+      } else if (dir === 'up') {
+        player.y = Math.max(90, player.y - 40);
+        player.speed = Math.min(95, player.speed + 5);
+        player.isBraking = false;
+      } else if (dir === 'down') {
+        player.y = Math.min(CANVAS_HEIGHT - 60, player.y + 40);
+        player.speed = Math.max(20, player.speed - 6);
+        player.isBraking = true;
+        setTimeout(() => { player.isBraking = false; }, 250);
+      }
+    }
+
+    let continuousHoldInterval = null;
+    function startContinuousInput(dir) {
+      unlockAudio();
+      keys[dir] = true;
+      if (continuousHoldInterval) clearInterval(continuousHoldInterval);
+      continuousHoldInterval = setInterval(() => {
+        keys[dir] = true;
+      }, 50);
+    }
+
+    function stopContinuousInput(dir) {
+      keys[dir] = false;
+      if (continuousHoldInterval) {
+        clearInterval(continuousHoldInterval);
+        continuousHoldInterval = null;
+      }
+    }
+
+    function handleInput(dir, state) {
+      unlockAudio();
+      keys[dir] = state;
+    }
+
+    function setTrafficFlow(mode) {
+      trafficFlow = mode;
+      document.getElementById('btn-two-way').className = mode === 'two_way' 
+        ? 'px-2.5 py-1 rounded bg-cyan-600 text-white transition-all cursor-pointer'
+        : 'px-2.5 py-1 rounded text-slate-400 hover:text-white transition-all cursor-pointer';
+      document.getElementById('btn-one-way').className = mode === 'one_way'
+        ? 'px-2.5 py-1 rounded bg-cyan-600 text-white transition-all cursor-pointer'
+        : 'px-2.5 py-1 rounded text-slate-400 hover:text-white transition-all cursor-pointer';
+
+      document.getElementById('traffic-status-text').textContent = mode === 'two_way'
+        ? 'Two-Way Opposing Traffic'
+        : 'One-Way Multi-Lane Traffic';
+
+      resetSimulation();
+    }
+
+    function setViewMode(mode) {
+      viewMode = mode;
+      document.getElementById('btn-overhead').className = mode === 'tactical_overhead'
+        ? 'px-2.5 py-1 rounded bg-cyan-600 text-white transition-all cursor-pointer'
+        : 'px-2.5 py-1 rounded text-slate-400 hover:text-white transition-all cursor-pointer';
+      document.getElementById('btn-cockpit').className = mode === 'rider_cockpit'
+        ? 'px-2.5 py-1 rounded bg-cyan-600 text-white transition-all cursor-pointer'
+        : 'px-2.5 py-1 rounded text-slate-400 hover:text-white transition-all cursor-pointer';
+    }
+
+    function resetSimulation() {
+      const isTwoWay = trafficFlow === 'two_way';
+      
+      // Reset player
+      vehicles[0].x = ROAD_LEFT + LANE_WIDTH * 2 + LANE_WIDTH / 2;
+      vehicles[0].y = 530;
+      vehicles[0].speed = 56;
+      vehicles[0].targetSpeed = 56;
+      vehicles[0].direction = 'forward';
+      vehicles[0].heading = 0;
+
+      // Cruiser forward
+      vehicles[1].x = ROAD_LEFT + LANE_WIDTH * 3 + LANE_WIDTH / 2;
+      vehicles[1].y = 340;
+      vehicles[1].speed = 52;
+      vehicles[1].targetSpeed = 52;
+      vehicles[1].direction = 'forward';
+      vehicles[1].heading = 0;
+
+      // Bike 3
+      vehicles[2].x = ROAD_LEFT + LANE_WIDTH * 1 + LANE_WIDTH / 2;
+      vehicles[2].y = 190;
+      vehicles[2].speed = 50;
+      vehicles[2].targetSpeed = 50;
+      vehicles[2].direction = isTwoWay ? 'oncoming' : 'forward';
+      vehicles[2].heading = isTwoWay ? Math.PI : 0;
+
+      // Bike 4
+      vehicles[3].x = ROAD_LEFT + LANE_WIDTH * 0 + LANE_WIDTH / 2;
+      vehicles[3].y = 80;
+      vehicles[3].speed = 54;
+      vehicles[3].targetSpeed = 54;
+      vehicles[3].direction = isTwoWay ? 'oncoming' : 'forward';
+      vehicles[3].heading = isTwoWay ? Math.PI : 0;
+
+      // Pothole in player lane ahead
+      pothole.x = ROAD_LEFT + LANE_WIDTH * 2 + LANE_WIDTH / 2;
+      pothole.y = 160;
+
+      activeOverlap = null;
+    }
+
+    function setScenario(type) {
+      resetSimulation();
+      if (type === 'headon_overlap') {
+        // Ducati steers into player's forward lane
+        vehicles[3].x = vehicles[0].x; // direct overlap
+        vehicles[3].y = 200;
+        vehicles[3].direction = 'oncoming';
+        vehicles[3].heading = Math.PI;
+      } else if (type === 'tailgate_overlap') {
+        // Cruiser directly in front of player with slow speed
+        vehicles[1].x = vehicles[0].x;
+        vehicles[1].y = vehicles[0].y - 80;
+        vehicles[1].speed = 30;
+      } else if (type === 'pothole_hazard') {
+        pothole.x = vehicles[0].x;
+        pothole.y = vehicles[0].y - 180;
+      }
+    }
+
+    // --- 4. PHYSICS & TTC CALCULATION ---
+    function updatePhysics() {
+      const player = vehicles[0];
+
+      // Player controls (Full 4-Way Steering, Acceleration & Braking)
+      if (keys['left'] || keys['ArrowLeft'] || keys['a'] || keys['A']) {
+        player.x = Math.max(ROAD_LEFT + 25, player.x - 4.5);
+        player.heading = -0.15;
+      } else if (keys['right'] || keys['ArrowRight'] || keys['d'] || keys['D']) {
+        player.x = Math.min(ROAD_LEFT + ROAD_WIDTH - 25, player.x + 4.5);
+        player.heading = 0.15;
+      } else {
+        player.heading *= 0.8;
+      }
+
+      if (keys['up'] || keys['ArrowUp'] || keys['w'] || keys['W']) {
+        player.y = Math.max(90, player.y - 3.2);
+        player.speed = Math.min(95, player.speed + 0.6);
+        player.isBraking = false;
+      } else if (keys['down'] || keys['ArrowDown'] || keys['s'] || keys['S']) {
+        player.y = Math.min(CANVAS_HEIGHT - 60, player.y + 3.2);
+        player.speed = Math.max(20, player.speed - 0.8);
+        player.isBraking = true;
+      } else {
+        player.isBraking = false;
+        // Float towards target speed
+        player.speed += (player.targetSpeed - player.speed) * 0.05;
+      }
+
+      // Road scroll
+      const roadSpeedPx = (player.speed / 3.6) * 0.45;
+      roadScrollOffset = (roadScrollOffset + roadSpeedPx) % 60;
+
+      // Update AI vehicles
+      for (let i = 1; i < vehicles.length; i++) {
+        const v = vehicles[i];
+        if (v.direction === 'oncoming') {
+          // Moves downward on screen towards player
+          const relativeSpeedMps = (player.speed + v.speed) / 3.6;
+          v.y += relativeSpeedMps * 0.45;
+          // Respawn at top
+          if (v.y > CANVAS_HEIGHT + 100) {
+            v.y = -80;
+            v.x = ROAD_LEFT + LANE_WIDTH * (i === 2 ? 1 : 0) + LANE_WIDTH / 2;
+          }
+        } else {
+          // Forward vehicle: relative movement
+          const speedDiffMps = (player.speed - v.speed) / 3.6;
+          v.y += speedDiffMps * 0.45;
+          // Keep on screen range
+          if (v.y > CANVAS_HEIGHT + 80) {
+            v.y = -60;
+          } else if (v.y < -120) {
+            v.y = CANVAS_HEIGHT + 50;
+          }
+        }
+      }
+
+      // Update single pothole (scrolls towards player)
+      pothole.y += roadSpeedPx;
+      if (pothole.y > CANVAS_HEIGHT + 60) {
+        pothole.y = -120;
+        pothole.x = ROAD_LEFT + LANE_WIDTH * 2 + (Math.random() - 0.5) * 50;
+      }
+
+      // LiDAR Pothole Proximity (45 meters, ~225 px at 5px/m)
+      const pxPerMeter = 5.0;
+      const distToPotholePx = Math.hypot(pothole.x - player.x, pothole.y - player.y);
+      const distToPotholeM = distToPotholePx / pxPerMeter;
+
+      if (distToPotholeM <= 45 && pothole.y < player.y) {
+        potholeAlert = true;
+        document.getElementById('canvas-pothole-tag').classList.remove('hidden');
+        document.getElementById('canvas-pothole-dist').textContent = `${Math.round(distToPotholeM)}m`;
+        audio.beep(520, 0.08, 'square');
+      } else {
+        potholeAlert = false;
+        document.getElementById('canvas-pothole-tag').classList.add('hidden');
+      }
+
+      // Overlap & Time-to-Collision (TTC) Check
+      let detectedOverlap = null;
+      for (let i = 1; i < vehicles.length; i++) {
+        const threat = vehicles[i];
+        const dx = Math.abs(threat.x - player.x);
+        const dy = threat.y - player.y; // negative if ahead of player
+
+        // Lateral overlap: vehicles are within collision corridor (< 38 px)
+        const isLateralOverlap = dx < 38;
+
+        if (isLateralOverlap) {
+          if (threat.direction === 'oncoming') {
+            // Approaching head-on
+            const distancePx = Math.abs(dy);
+            const distM = distancePx / pxPerMeter;
+            const closingSpeedKmh = player.speed + threat.speed;
+            const closingSpeedMps = closingSpeedKmh / 3.6;
+            const ttc = distM / Math.max(closingSpeedMps, 1);
+
+            if (ttc < 3.8 && threat.y < player.y) {
+              detectedOverlap = {
+                threat,
+                isHeadOn: true,
+                distanceM: distM,
+                ttc: ttc,
+                closingSpeedKmh: Math.round(closingSpeedKmh),
+                playerSpeedKmh: Math.round(player.speed),
+                threatSpeedKmh: Math.round(threat.speed)
+              };
+              break;
+            }
+          } else {
+            // Tailgate / forward overlap
+            if (dy < 0) { // threat is ahead of player
+              const distancePx = Math.abs(dy);
+              const distM = distancePx / pxPerMeter;
+              const closingSpeedKmh = player.speed - threat.speed;
+              if (closingSpeedKmh > 2) {
+                const closingSpeedMps = closingSpeedKmh / 3.6;
+                const ttc = distM / closingSpeedMps;
+                if (ttc < 3.5) {
+                  detectedOverlap = {
+                    threat,
+                    isHeadOn: false,
+                    distanceM: distM,
+                    ttc: ttc,
+                    closingSpeedKmh: Math.round(closingSpeedKmh),
+                    playerSpeedKmh: Math.round(player.speed),
+                    threatSpeedKmh: Math.round(threat.speed)
+                  };
+                  break;
+                }
+              }
+            }
+          }
+        }
+      }
+
+      activeOverlap = detectedOverlap;
+
+      // Update Rain
+      for (let p of rainParticles) {
+        p.y += p.speed;
+        p.x -= 1.2;
+        if (p.y > CANVAS_HEIGHT) {
+          p.y = -20;
+          p.x = Math.random() * CANVAS_WIDTH;
+        }
+      }
+
+      // Update Wiper
+      wiperAngle += 0.05 * wiperDir;
+      if (wiperAngle > 0.8) wiperDir = -1;
+      if (wiperAngle < -0.8) wiperDir = 1;
+
+      // Sync UI text & badges
+      updateUI();
+    }
+
+    // --- 5. UI UPDATES ---
+    function updateUI() {
+      const player = vehicles[0];
+      const overlapBanner = document.getElementById('overlap-banner');
+      const canvasOverlapTag = document.getElementById('canvas-overlap-tag');
+
+      if (activeOverlap) {
+        overlapBanner.classList.remove('hidden');
+        canvasOverlapTag.classList.remove('hidden');
+
+        document.getElementById('overlap-threat-name').textContent = activeOverlap.threat.name;
+        document.getElementById('overlap-closing-speed').textContent = `${activeOverlap.closingSpeedKmh} km/h`;
+        document.getElementById('overlap-ttc-value').textContent = `${activeOverlap.ttc.toFixed(1)} s`;
+        document.getElementById('overlap-dist-value').textContent = `${activeOverlap.distanceM.toFixed(1)} m`;
+        document.getElementById('overlap-type-badge').textContent = activeOverlap.isHeadOn ? 'HEAD-ON ⬇' : 'REAR-END ⬆';
+
+        document.getElementById('canvas-ttc').textContent = `TTC: ${activeOverlap.ttc.toFixed(1)}s`;
+        document.getElementById('canvas-threat-details').textContent = 
+          `${activeOverlap.threat.name} · Closing ${activeOverlap.closingSpeedKmh} km/h`;
+
+        // Sound triggers
+        if (activeOverlap.ttc <= 2.0) {
+          audio.triggerAlarm('critical');
+          audio.speak(`Warning! Impact in ${activeOverlap.ttc.toFixed(1)} seconds! Decelerate!`);
+        } else {
+          audio.beep(880, 0.06, 'sawtooth');
+        }
+
+        // Phone HUD alert
+        document.getElementById('phone-alert-badge').className = 'px-2 py-0.5 rounded text-[10px] font-mono font-bold bg-red-950 border border-red-500 text-red-400';
+        document.getElementById('phone-alert-badge').textContent = 'CRITICAL TTC';
+        document.getElementById('phone-alert-title').textContent = `${activeOverlap.isHeadOn ? 'Head-On' : 'Rear-End'} Overlap!`;
+        document.getElementById('phone-alert-desc').textContent = `TTC: ${activeOverlap.ttc.toFixed(1)}s · Closing: ${activeOverlap.closingSpeedKmh} km/h`;
+      } else if (potholeAlert) {
+        overlapBanner.classList.add('hidden');
+        canvasOverlapTag.classList.add('hidden');
+
+        document.getElementById('phone-alert-badge').className = 'px-2 py-0.5 rounded text-[10px] font-mono font-bold bg-rose-950 border border-rose-500 text-rose-400';
+        document.getElementById('phone-alert-badge').textContent = 'POTHOLE 45M';
+        document.getElementById('phone-alert-title').textContent = 'Road Cavity Ahead';
+        document.getElementById('phone-alert-desc').textContent = 'Submerged pothole · Steer to avoid';
+      } else {
+        overlapBanner.classList.add('hidden');
+        canvasOverlapTag.classList.add('hidden');
+
+        document.getElementById('phone-alert-badge').className = 'px-2 py-0.5 rounded text-[10px] font-mono font-bold bg-emerald-950 border border-emerald-700/60 text-emerald-400';
+        document.getElementById('phone-alert-badge').textContent = 'CLEAR';
+        document.getElementById('phone-alert-title').textContent = 'Trajectory Clear';
+        document.getElementById('phone-alert-desc').textContent = `Speed: ${Math.round(player.speed)} km/h · No hazards within 50m`;
+      }
+
+      // Speeds
+      document.getElementById('phone-player-speed').innerHTML = `${Math.round(player.speed)} <span class="text-xs">km/h</span>`;
+      document.getElementById('table-speed-0').textContent = `${Math.round(player.speed)} km/h`;
+      document.getElementById('table-speed-1').textContent = `${Math.round(vehicles[1].speed)} km/h`;
+      document.getElementById('table-speed-2').textContent = `${Math.round(vehicles[2].speed)} km/h`;
+      document.getElementById('table-speed-3').textContent = `${Math.round(vehicles[3].speed)} km/h`;
+
+      // Closest dist
+      let closest = 999;
+      for (let i = 1; i < vehicles.length; i++) {
+        const d = Math.hypot(vehicles[i].x - player.x, vehicles[i].y - player.y) / 5.0;
+        if (d < closest) closest = d;
+      }
+      document.getElementById('phone-closest-dist').innerHTML = `${Math.round(closest)} <span class="text-xs">m</span>`;
+
+      // Clock
+      const now = new Date();
+      document.getElementById('phone-clock').textContent = now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    }
+
+    // --- 6. CANVAS RENDERING ENGINE ---
+    const canvas = document.getElementById('simCanvas');
+    const ctx = canvas.getContext('2d');
+    const radarCanvas = document.getElementById('radarCanvas');
+    const rCtx = radarCanvas.getContext('2d');
+
+    // Safe roundRect polyfill for all browsers and VS Code WebViews
+    if (!CanvasRenderingContext2D.prototype.roundRect) {
+      CanvasRenderingContext2D.prototype.roundRect = function(x, y, w, h, r) {
+        if (typeof r === 'undefined') r = 4;
+        if (typeof r === 'number') r = [r, r, r, r];
+        const rad = Math.min((r && r[0]) || 4, Math.abs(w) / 2, Math.abs(h) / 2);
+        this.beginPath();
+        this.moveTo(x + rad, y);
+        this.arcTo(x + w, y, x + w, y + h, rad);
+        this.arcTo(x + w, y + h, x, y + h, rad);
+        this.arcTo(x, y + h, x, y, rad);
+        this.arcTo(x, y, x + w, y, rad);
+        this.closePath();
+        return this;
+      };
+    }
+
+    // Direct Canvas Tap / Drag controls for instant bike response
+    let isDragging = false;
+    function getCanvasCoords(e) {
+      const rect = canvas.getBoundingClientRect();
+      const scaleX = canvas.width / rect.width;
+      const scaleY = canvas.height / rect.height;
+      return {
+        x: (e.clientX - rect.left) * scaleX,
+        y: (e.clientY - rect.top) * scaleY
+      };
+    }
+
+    function movePlayerTo(targetX, targetY) {
+      const player = vehicles[0];
+      const roadMinX = ROAD_LEFT + 25;
+      const roadMaxX = ROAD_LEFT + ROAD_WIDTH - 25;
+      player.x = Math.max(roadMinX, Math.min(roadMaxX, targetX));
+      player.y = Math.max(90, Math.min(CANVAS_HEIGHT - 60, targetY));
+    }
+
+    canvas.addEventListener('pointerdown', (e) => {
+      unlockAudio();
+      try { canvas.setPointerCapture(e.pointerId); } catch(err) {}
+      isDragging = true;
+      const pos = getCanvasCoords(e);
+      movePlayerTo(pos.x, pos.y);
+    });
+
+    canvas.addEventListener('pointermove', (e) => {
+      if (!isDragging) return;
+      const pos = getCanvasCoords(e);
+      movePlayerTo(pos.x, pos.y);
+    });
+
+    canvas.addEventListener('pointerup', (e) => {
+      isDragging = false;
+      try { canvas.releasePointerCapture(e.pointerId); } catch(err) {}
+    });
+
+    canvas.addEventListener('pointercancel', () => {
+      isDragging = false;
+    });
+
+    function renderCanvas() {
+      ctx.clearRect(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
+
+      if (viewMode === 'tactical_overhead') {
+        renderOverheadView();
+      } else {
+        renderCockpitView();
+      }
+
+      renderRadar();
+    }
+
+    function renderOverheadView() {
+      const isTwoWay = trafficFlow === 'two_way';
+
+      // 1. Road Surface (Dark wet asphalt)
+      ctx.fillStyle = '#0f172a';
+      ctx.fillRect(ROAD_LEFT, 0, ROAD_WIDTH, CANVAS_HEIGHT);
+
+      // Wet road sheen
+      const sheenGrad = ctx.createLinearGradient(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
+      sheenGrad.addColorStop(0, 'rgba(30, 41, 59, 0.4)');
+      sheenGrad.addColorStop(0.5, 'rgba(15, 23, 42, 0.8)');
+      sheenGrad.addColorStop(1, 'rgba(30, 41, 59, 0.4)');
+      ctx.fillStyle = sheenGrad;
+      ctx.fillRect(ROAD_LEFT, 0, ROAD_WIDTH, CANVAS_HEIGHT);
+
+      // Road Edges (Shoulders with curbs)
+      ctx.strokeStyle = '#475569';
+      ctx.lineWidth = 4;
+      ctx.strokeRect(ROAD_LEFT, 0, ROAD_WIDTH, CANVAS_HEIGHT);
+
+      // 2. Road Lane Markings
+      for (let l = 1; l < NUM_LANES; l++) {
+        const lx = ROAD_LEFT + l * LANE_WIDTH;
+
+        if (isTwoWay && l === 2) {
+          // Double Solid Yellow Line in center
+          ctx.strokeStyle = '#f59e0b'; // Amber yellow
+          ctx.lineWidth = 3;
+          ctx.beginPath();
+          ctx.moveTo(lx - 3, 0);
+          ctx.lineTo(lx - 3, CANVAS_HEIGHT);
+          ctx.stroke();
+
+          ctx.beginPath();
+          ctx.moveTo(lx + 3, 0);
+          ctx.lineTo(lx + 3, CANVAS_HEIGHT);
+          ctx.stroke();
+        } else {
+          // Dashed White Lane Divider
+          ctx.strokeStyle = 'rgba(255, 255, 255, 0.35)';
+          ctx.lineWidth = 2;
+          ctx.setLineDash([20, 20]);
+          ctx.lineDashOffset = -roadScrollOffset;
+          ctx.beginPath();
+          ctx.moveTo(lx, 0);
+          ctx.lineTo(lx, CANVAS_HEIGHT);
+          ctx.stroke();
+          ctx.setLineDash([]);
+        }
+      }
+
+      // Overhead Road Lane Direction Labels
+      ctx.font = '10px monospace';
+      ctx.fillStyle = isTwoWay ? 'rgba(244, 63, 94, 0.65)' : 'rgba(56, 189, 248, 0.5)';
+      ctx.textAlign = 'center';
+      if (isTwoWay) {
+        ctx.fillText('◀ ONCOMING ⬇ (LANES 0 & 1)', ROAD_LEFT + LANE_WIDTH, 22);
+        ctx.fillStyle = 'rgba(56, 189, 248, 0.65)';
+        ctx.fillText('FORWARD ⬆ (LANES 2 & 3) ▶', ROAD_LEFT + LANE_WIDTH * 3, 22);
+      } else {
+        ctx.fillText('FORWARD ⬆ ALL 4 LANES', CANVAS_WIDTH / 2, 22);
+      }
+
+      // 3. Render Single Pothole Hazard
+      renderPothole();
+
+      // 4. Render Overlap Collision Threat Zone
+      if (activeOverlap) {
+        ctx.fillStyle = 'rgba(239, 68, 68, 0.2)';
+        ctx.strokeStyle = '#ef4444';
+        ctx.lineWidth = 2;
+        ctx.setLineDash([6, 6]);
+        const minX = Math.min(vehicles[0].x, activeOverlap.threat.x) - 20;
+        const maxX = Math.max(vehicles[0].x, activeOverlap.threat.x) + 20;
+        const minY = Math.min(vehicles[0].y, activeOverlap.threat.y);
+        const maxY = Math.max(vehicles[0].y, activeOverlap.threat.y);
+        ctx.fillRect(minX, minY, maxX - minX, maxY - minY);
+        ctx.strokeRect(minX, minY, maxX - minX, maxY - minY);
+        ctx.setLineDash([]);
+      }
+
+      // 5. Render All 4 Bikes
+      for (const v of vehicles) {
+        renderBike(v);
+      }
+
+      // 6. Rain Overlay
+      renderRain();
+    }
+
+    function renderBike(v) {
+      ctx.save();
+      ctx.translate(v.x, v.y);
+
+      const isOncoming = v.direction === 'oncoming';
+      const angle = isOncoming ? Math.PI : 0;
+      ctx.rotate(angle);
+
+      // Headlight Beam
+      const lightGrad = ctx.createRadialGradient(0, -60, 5, 0, -110, 80);
+      lightGrad.addColorStop(0, 'rgba(254, 240, 138, 0.45)');
+      lightGrad.addColorStop(1, 'rgba(254, 240, 138, 0)');
+      ctx.fillStyle = lightGrad;
+      ctx.beginPath();
+      ctx.moveTo(-15, -20);
+      ctx.lineTo(-45, -120);
+      ctx.lineTo(45, -120);
+      ctx.lineTo(15, -20);
+      ctx.closePath();
+      ctx.fill();
+
+      // Taillight Glow
+      ctx.fillStyle = v.isBraking ? 'rgba(239, 68, 68, 0.8)' : 'rgba(239, 68, 68, 0.3)';
+      ctx.beginPath();
+      ctx.arc(0, 32, v.isBraking ? 18 : 10, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Tires
+      ctx.fillStyle = '#1e293b';
+      // Front tire
+      ctx.fillRect(-5, -34, 10, 20);
+      // Rear tire
+      ctx.fillRect(-6, 16, 12, 22);
+
+      // Motorcycle Body Chassis
+      ctx.fillStyle = v.color;
+      ctx.beginPath();
+      ctx.roundRect(-10, -20, 20, 42, 6);
+      ctx.fill();
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+
+      // Handlebars
+      ctx.fillStyle = '#94a3b8';
+      ctx.fillRect(-18, -16, 36, 4);
+
+      // Rider Helmet
+      ctx.fillStyle = '#0f172a';
+      ctx.beginPath();
+      ctx.arc(0, 0, 7, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = v.color;
+      ctx.lineWidth = 2;
+      ctx.stroke();
+
+      ctx.restore();
+
+      // Label & Speed tag (drawn unrotated for easy reading)
+      ctx.font = 'bold 10px monospace';
+      ctx.fillStyle = '#ffffff';
+      ctx.textAlign = 'center';
+      const tagY = v.y + (isOncoming ? -35 : 45);
+      ctx.fillText(`${v.name} (${Math.round(v.speed)} km/h)`, v.x, tagY);
+
+      if (v.isPlayer) {
+        ctx.fillStyle = '#22d3ee';
+        ctx.fillText('▲ YOU (USER CONTROL)', v.x, v.y + 58);
+      } else if (isOncoming) {
+        ctx.fillStyle = '#f43f5e';
+        ctx.fillText('▼ ONCOMING ⬇', v.x, v.y - 48);
+      }
+    }
+
+    function renderPothole() {
+      // Cavity shadow
+      ctx.fillStyle = '#020617';
+      ctx.beginPath();
+      ctx.arc(pothole.x, pothole.y, pothole.radius, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Water reflection puddle inside pothole
+      ctx.fillStyle = 'rgba(56, 189, 248, 0.15)';
+      ctx.beginPath();
+      ctx.arc(pothole.x + 2, pothole.y + 2, pothole.radius - 4, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Rim edge
+      ctx.strokeStyle = '#334155';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+
+      // 45m LiDAR detection beacon
+      if (potholeAlert) {
+        // Red pulsing dot & sensor waves
+        ctx.fillStyle = '#ef4444';
+        ctx.beginPath();
+        ctx.arc(pothole.x, pothole.y, 7, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.strokeStyle = 'rgba(239, 68, 68, 0.6)';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(pothole.x, pothole.y, 24 + Math.sin(Date.now() / 150) * 8, 0, Math.PI * 2);
+        ctx.stroke();
+
+        ctx.font = 'bold 10px monospace';
+        ctx.fillStyle = '#f43f5e';
+        ctx.textAlign = 'center';
+        ctx.fillText('● 45M POTHOLE HAZARD', pothole.x, pothole.y - 28);
+      }
+    }
+
+    function renderRain() {
+      ctx.strokeStyle = 'rgba(147, 197, 253, 0.35)';
+      ctx.lineWidth = 1.2;
+      for (let p of rainParticles) {
+        ctx.beginPath();
+        ctx.moveTo(p.x, p.y);
+        ctx.lineTo(p.x - 2, p.y + p.length);
+        ctx.stroke();
+      }
+    }
+
+    // Cockpit First-Person View
+    function renderCockpitView() {
+      // Wet rainy dark road perspective
+      const grad = ctx.createLinearGradient(0, 0, 0, CANVAS_HEIGHT);
+      grad.addColorStop(0, '#090d16');
+      grad.addColorStop(0.5, '#0f172a');
+      grad.addColorStop(1, '#020617');
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
+
+      // Distant oncoming headlights and horizon
+      ctx.strokeStyle = '#334155';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(0, 260);
+      ctx.lineTo(CANVAS_WIDTH, 260);
+      ctx.stroke();
+
+      // Road perspective lanes converging
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.2)';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(CANVAS_WIDTH * 0.48, 260);
+      ctx.lineTo(20, CANVAS_HEIGHT);
+      ctx.stroke();
+
+      ctx.beginPath();
+      ctx.moveTo(CANVAS_WIDTH * 0.52, 260);
+      ctx.lineTo(CANVAS_WIDTH - 20, CANVAS_HEIGHT);
+      ctx.stroke();
+
+      // Center double yellow line
+      ctx.strokeStyle = '#f59e0b';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.moveTo(CANVAS_WIDTH * 0.5, 260);
+      ctx.lineTo(CANVAS_WIDTH * 0.48, CANVAS_HEIGHT);
+      ctx.stroke();
+
+      // Oncoming headlights in distance
+      for (let i = 1; i < vehicles.length; i++) {
+        const v = vehicles[i];
+        if (v.direction === 'oncoming') {
+          const depth = Math.max(0.1, (CANVAS_HEIGHT - v.y) / CANVAS_HEIGHT);
+          const cx = CANVAS_WIDTH * 0.4 + (v.x - ROAD_LEFT) * 0.2;
+          const cy = 260 + (v.y / CANVAS_HEIGHT) * 200;
+
+          ctx.fillStyle = '#fef08a';
+          ctx.beginPath();
+          ctx.arc(cx - 8, cy, 6 * depth, 0, Math.PI * 2);
+          ctx.arc(cx + 8, cy, 6 * depth, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+
+      // Windshield frame & raindrops
+      renderRain();
+
+      // Wiper blade sweep
+      ctx.save();
+      ctx.translate(CANVAS_WIDTH / 2, 480);
+      ctx.rotate(wiperAngle);
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.4)';
+      ctx.lineWidth = 5;
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.lineTo(0, -220);
+      ctx.stroke();
+      ctx.restore();
+
+      // Motorcycle Handlebars & Cockpit instrument cluster
+      ctx.fillStyle = '#0f172a';
+      ctx.beginPath();
+      ctx.moveTo(0, CANVAS_HEIGHT);
+      ctx.lineTo(CANVAS_WIDTH, CANVAS_HEIGHT);
+      ctx.lineTo(CANVAS_WIDTH - 60, 520);
+      ctx.lineTo(60, 520);
+      ctx.closePath();
+      ctx.fill();
+      ctx.strokeStyle = '#334155';
+      ctx.lineWidth = 3;
+      ctx.stroke();
+
+      // Handlebar grips
+      ctx.fillStyle = '#1e293b';
+      ctx.fillRect(20, 540, 90, 24);
+      ctx.fillRect(CANVAS_WIDTH - 110, 540, 90, 24);
+
+      // Digital Speedometer TFT Display
+      ctx.fillStyle = '#020617';
+      ctx.strokeStyle = '#06b6d4';
+      ctx.lineWidth = 2;
+      ctx.strokeRect(CANVAS_WIDTH / 2 - 110, 530, 220, 130);
+      ctx.fillRect(CANVAS_WIDTH / 2 - 110, 530, 220, 130);
+
+      // Speed text
+      ctx.font = 'bold 36px monospace';
+      ctx.fillStyle = '#22d3ee';
+      ctx.textAlign = 'center';
+      ctx.fillText(Math.round(vehicles[0].speed), CANVAS_WIDTH / 2, 580);
+
+      ctx.font = '11px monospace';
+      ctx.fillStyle = '#94a3b8';
+      ctx.fillText('KM/H · GEAR 4 · V2V LIVE', CANVAS_WIDTH / 2, 605);
+
+      if (activeOverlap) {
+        ctx.fillStyle = '#ef4444';
+        ctx.fillText(`COLLISION IN ${activeOverlap.ttc.toFixed(1)}S`, CANVAS_WIDTH / 2, 635);
+      } else if (potholeAlert) {
+        ctx.fillStyle = '#f43f5e';
+        ctx.fillText('POTHOLE CAVITY 45M', CANVAS_WIDTH / 2, 635);
+      } else {
+        ctx.fillStyle = '#10b981';
+        ctx.fillText('TRAJECTORY CLEAR', CANVAS_WIDTH / 2, 635);
+      }
+    }
+
+    // Mini Radar Screen Render
+    function renderRadar() {
+      rCtx.clearRect(0, 0, 260, 260);
+
+      const cx = 130;
+      const cy = 130;
+      const player = vehicles[0];
+
+      // Render other bikes as blips
+      for (let i = 1; i < vehicles.length; i++) {
+        const v = vehicles[i];
+        const dx = (v.x - player.x) * 0.9;
+        const dy = (v.y - player.y) * 0.35; // scaled for radar
+
+        const bx = cx + dx;
+        const by = cy + dy;
+
+        rCtx.fillStyle = v.color;
+        rCtx.beginPath();
+        rCtx.arc(bx, by, 5, 0, Math.PI * 2);
+        rCtx.fill();
+
+        rCtx.strokeStyle = '#ffffff';
+        rCtx.lineWidth = 1;
+        rCtx.stroke();
+      }
+
+      // Render Pothole blip
+      if (potholeAlert) {
+        const pdx = (pothole.x - player.x) * 0.9;
+        const pdy = (pothole.y - player.y) * 0.35;
+        rCtx.fillStyle = '#ef4444';
+        rCtx.beginPath();
+        rCtx.arc(cx + pdx, cy + pdy, 6, 0, Math.PI * 2);
+        rCtx.fill();
+      }
+    }
+
+    // Main Simulation Loop
+    function loop() {
+      requestAnimationFrame(loop);
+      try {
+        updatePhysics();
+        renderCanvas();
+      } catch (err) {
+        console.error('Simulation loop error:', err);
+      }
+    }
+
+    // Boot
+    resetSimulation();
+    loop();
+  </script>
+</body>
+</html>
